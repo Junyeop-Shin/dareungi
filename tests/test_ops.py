@@ -16,6 +16,7 @@
  11. risk_track.repair_grade: 정비 필요 가능성 순위는 그 주에 대여됐고 최근 14일 신고 없는 자전거만 매긴다(2026-10-23)
  12. collect_stock·collect_traffic.slot: 근무조·낮·밤마다 정한 간격에만 받고, 도로 속도는 한도에 걸린 날 근무조 30분(2026-11-01)
  13. collect_traffic: 한도 오류 메시지를 알아보고, 걸리면 남은 링크를 부르지 않고 받은 것만 돌려준다
+ 14. collect_wx.run_mid: 06시 발표가 NO_DATA면 경보 없이 넘기고, 18시 발표가 NO_DATA면 경보를 보내고 실패한다(2026-12-05)
 
 실행: .venv/bin/python tests/test_ops.py
 """
@@ -36,6 +37,7 @@ import common          # noqa: E402
 import collect_rent    # noqa: E402
 import collect_stock   # noqa: E402
 import collect_traffic  # noqa: E402
+import collect_wx      # noqa: E402
 import fc_ops          # noqa: E402
 import hourly          # noqa: E402
 import daily           # noqa: E402
@@ -191,6 +193,26 @@ def test_traffic_quota_stops_and_keeps_rows():
         collect_traffic.requests.get = real
     assert hit and "트래픽" in hit and failed == 0
     assert set(d.link_id) <= set(range(5)) and len(calls) < 100, "한도에 걸린 뒤에도 계속 불렀다"
+
+
+def test_mid_nodata_skips_only_0600():
+    import contextlib
+    sent, real = [], (collect_wx._get_json, collect_wx.connect, collect_wx.job_lock, collect_wx.alert)
+    collect_wx._get_json = lambda url, params: {"response": {"header": {"resultCode": "03", "resultMsg": "NO_DATA"}}}
+    collect_wx.connect = lambda: duckdb.connect(":memory:")
+    collect_wx.job_lock = contextlib.nullcontext
+    collect_wx.alert = sent.append
+    try:
+        collect_wx.run_mid(dt.datetime(2026, 12, 4, 17, 20))          # 06시 발표 → 조용히 넘김
+        assert not sent, "06시 발표가 없을 때 경보를 보냈다"
+        try:
+            collect_wx.run_mid(dt.datetime(2026, 12, 5, 5, 20))       # 전날 18시 발표 → 경보 + 실패
+            raise AssertionError("18시 발표가 없는데 실패하지 않았다")
+        except collect_wx.NoData:
+            pass
+        assert len(sent) == 1 and "collect_wx_mid" in sent[0]
+    finally:
+        collect_wx._get_json, collect_wx.connect, collect_wx.job_lock, collect_wx.alert = real
 
 
 def test_amount():

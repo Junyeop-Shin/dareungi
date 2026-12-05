@@ -91,11 +91,22 @@ def fetch_vilage(base_date, base_time, nx=60, ny=127):
         page += 1
 
 
+class NoData(Exception):
+    """기상청 API가 그 발표 시각 자료가 없다고 답했다(resultCode 03 NO_DATA)."""
+
+
+def _mid_item(op, reg, tm_fc):
+    r = _get_json(MID + op, dict(pageNo=1, numOfRows=10, dataType="JSON", regId=reg, tmFc=tm_fc))["response"]
+    if r["header"].get("resultCode") == "03":
+        raise NoData(f"{op} {tm_fc} {r['header'].get('resultMsg')}")
+    return r["body"]["items"]["item"][0]
+
+
 def fetch_mid(tm_fc):
     """발표 시각(YYYYMMDDHHMM) 기준 4 ~ 10일 뒤 중기예보를 (fcst_date, category, value) 목록으로 돌려준다."""
     out = []
-    ta = _get_json(MID + "getMidTa", dict(pageNo=1, numOfRows=10, dataType="JSON", regId="11B10101", tmFc=tm_fc))["response"]["body"]["items"]["item"][0]
-    land = _get_json(MID + "getMidLandFcst", dict(pageNo=1, numOfRows=10, dataType="JSON", regId="11B00000", tmFc=tm_fc))["response"]["body"]["items"]["item"][0]
+    ta = _mid_item("getMidTa", "11B10101", tm_fc)
+    land = _mid_item("getMidLandFcst", "11B00000", tm_fc)
     base = dt.datetime.strptime(tm_fc[:8], "%Y%m%d").date()
     for k in range(3, 11):
         d = base + dt.timedelta(days=k)
@@ -108,8 +119,8 @@ def fetch_mid(tm_fc):
     return out
 
 
-def run_mid():
-    now = dt.datetime.now()
+def run_mid(now=None):
+    now = now or dt.datetime.now()
     hh = "1800" if now.hour >= 18 or now.hour < 6 else "0600"
     base_date = (now - dt.timedelta(days=1)).date() if now.hour < 6 else now.date()
     tm_fc = f"{base_date:%Y%m%d}{hh}"
@@ -123,6 +134,13 @@ def run_mid():
             n = upsert_rows(con, "fcst_archive", df, "issue_ts = ? AND src = 'mid'", (issue,))
             log_run(con, "collect_wx_mid", "ok", f"{issue} {n}행")
             print(f"collect_wx mid: 발표 {issue} {n}행, {df.fcst_ts.min().date()} ~ {df.fcst_ts.max().date()}")
+        except NoData as e:
+            # 2026-11-27부터 06시 발표는 API가 매일 NO_DATA로 답한다(18시 발표는 다음 날 05:20에 받힘). 06시만 경보 없이 넘긴다(결정 로그 2026-12-05)
+            if hh != "0600":
+                log_run(con, "collect_wx_mid", "fail", str(e)); alert(f"collect_wx_mid 실패: {e}")
+                raise
+            log_run(con, "collect_wx_mid", "skip", str(e))
+            print(f"collect_wx mid: 06시 발표 없음, 건너뜀({e})")
         except Exception as e:
             log_run(con, "collect_wx_mid", "fail", str(e)); alert(f"collect_wx_mid 실패: {e}")
             raise
