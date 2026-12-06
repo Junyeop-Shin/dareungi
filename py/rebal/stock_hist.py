@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 import duckdb
-import numpy as np
 import pandas as pd
 
 sys.path.append(str(Path(__file__).resolve().parent))
