@@ -1,0 +1,4 @@
+threshold,neg_events,neg_explained,pos_events,pos_explained,events_per_day
+2,25440,0.435,25449,0.384,2993.5
+3,12329,0.71,11980,0.672,1429.9
+5,7675,0.809,8164,0.792,931.7

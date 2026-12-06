@@ -1,0 +1,2 @@
+rows,stations,mae,median_ae,bias,within_1,within_2,within_5,corr,live_zero,est_zero,zero_hit
+4385471,2751,2.669,1.0,-0.122,0.559,0.686,0.849,0.922,0.066,0.039,0.553
